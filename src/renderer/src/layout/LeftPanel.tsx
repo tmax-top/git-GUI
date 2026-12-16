@@ -109,6 +109,7 @@ export function LeftPanel(props: { width: number }): React.JSX.Element {
   const merge = useApp((s) => s.merge)
   const rebase = useApp((s) => s.rebase)
   const branchDelete = useApp((s) => s.branchDelete)
+  const branchDeleteRemote = useApp((s) => s.branchDeleteRemote)
   const branchRename = useApp((s) => s.branchRename)
   const tagDelete = useApp((s) => s.tagDelete)
   const stashApply = useApp((s) => s.stashApply)
@@ -227,29 +228,65 @@ export function LeftPanel(props: { width: number }): React.JSX.Element {
             })
         },
         {
-          label: t('menu.delete'),
+          label: t('menu.deleteLocal'),
           danger: true,
           disabled: isCurrent,
           onClick: () =>
             setConfirm({
-              title: t('menu.delete'),
+              title: t('menu.deleteLocal'),
               body: tf('menu.deleteConfirm', { name }),
-              confirmLabel: t('menu.delete'),
+              confirmLabel: t('menu.deleteLocal'),
               danger: true,
               onConfirm: () => void branchDelete(name)
             })
         },
         {
-          label: t('menu.deleteForce'),
+          label: t('menu.deleteLocalForce'),
           danger: true,
           disabled: isCurrent,
           onClick: () =>
             setConfirm({
-              title: t('menu.deleteForce'),
+              title: t('menu.deleteLocalForce'),
               body: tf('menu.deleteConfirm', { name }),
-              confirmLabel: t('menu.deleteForce'),
+              confirmLabel: t('menu.deleteLocalForce'),
               danger: true,
               onConfirm: () => void branchDelete(name, true)
+            })
+        }
+      ]
+    })
+  }
+
+  /**
+   * Remote branches get their own menu: renaming/rebase/force-delete are local
+   * concepts, and "delete" must mean `push --delete` on the remote — not
+   * `git branch -d` against a name that only exists in refs/remotes.
+   */
+  const onRemoteBranchContextMenu = (e: React.MouseEvent, fullName: string): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    const slash = fullName.indexOf('/')
+    const short = slash >= 0 ? fullName.slice(slash + 1) : fullName
+    openMenu({
+      x: e.clientX,
+      y: e.clientY,
+      items: [
+        { label: t('menu.checkout'), onClick: () => doCheckout(short) },
+        {
+          label: t('menu.copyName'),
+          onClick: () => void navigator.clipboard.writeText(fullName)
+        },
+        { separator: true },
+        {
+          label: t('menu.deleteRemote'),
+          danger: true,
+          onClick: () =>
+            setConfirm({
+              title: t('menu.deleteRemote'),
+              body: tf('menu.deleteRemoteConfirm', { name: fullName }),
+              confirmLabel: t('menu.deleteRemote'),
+              danger: true,
+              onConfirm: () => void branchDeleteRemote(fullName)
             })
         }
       ]
@@ -399,7 +436,7 @@ export function LeftPanel(props: { width: number }): React.JSX.Element {
               const candidate = parts.length > 1 ? parts.slice(1).join('/') : b.name
               doCheckout(candidate)
             }}
-            onContextMenu={(e) => onBranchContextMenu(e, b.name)}
+            onContextMenu={(e) => onRemoteBranchContextMenu(e, b.name)}
           />
         ))}
       </Section>

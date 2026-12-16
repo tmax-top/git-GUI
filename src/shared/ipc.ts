@@ -603,6 +603,13 @@ export const branchRenameRequestSchema = z.object({
   to: z.string().min(1).max(4096)
 })
 
+/** Deleting a branch on the remote — never touches local refs. */
+export const branchDeleteRemoteRequestSchema = z.object({
+  repoPath: repoPathSchema,
+  remote: z.string().min(1).max(255),
+  branch: z.string().min(1).max(1024)
+})
+
 export const worktreeAddRequestSchema = z.object({
   repoPath: repoPathSchema,
   path: z.string().min(1).max(4096),

@@ -9,6 +9,7 @@ import {
   applyHunkRequestSchema,
   blobRequestSchema,
   branchDeleteRequestSchema,
+  branchDeleteRemoteRequestSchema,
   branchRenameRequestSchema,
   cancelRequestSchema,
   cherryPickRequestSchema,
@@ -163,6 +164,7 @@ import {
   tagCreate,
   tagDelete,
   deleteBranch,
+  deleteRemoteBranch,
   renameBranch,
   getConflictFile,
   resolveConflict,
@@ -667,6 +669,10 @@ export function registerIpcHandlers(): void {
 
   handle(IPC.gitBranchDelete, branchDeleteRequestSchema, async (arg) => {
     await deleteBranch(arg.repoPath, arg.name, arg.force)
+  })
+
+  handle(IPC.gitBranchDeleteRemote, branchDeleteRemoteRequestSchema, async (arg) => {
+    await deleteRemoteBranch(arg.repoPath, arg.remote, arg.branch)
   })
 
   handle(IPC.gitBranchRename, branchRenameRequestSchema, async (arg) => {

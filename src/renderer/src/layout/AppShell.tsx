@@ -14,6 +14,7 @@ import { CommitPanel } from '../panel/CommitPanel'
 import { DiffPanel } from '../panel/DiffPanel'
 import { TerminalPanel } from '../terminal/TerminalPanel'
 import { PrPanel } from '../pr/PrPanel'
+import { ConflictModal } from '../panel/ConflictModal'
 import { CreatePrDialog } from '../pr/CreatePrDialog'
 import { Modal, btnDanger, btnGhost, btnPrimary } from '../components/Modal'
 import { ContextMenu } from '../components/ContextMenu'
@@ -151,6 +152,7 @@ export function AppShell(): React.JSX.Element {
       <TerminalPanel />
       <PrPanel />
       {createPrOpen && <CreatePrDialog />}
+      <ConflictModal />
       <StatusBar />
       <ConfirmModal />
       <PushConflictModal />

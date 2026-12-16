@@ -50,6 +50,7 @@ export const IPC = {
   gitTagCreate: 'git:tagCreate',
   gitTagDelete: 'git:tagDelete',
   gitBranchDelete: 'git:branchDelete',
+  gitBranchDeleteRemote: 'git:branchDeleteRemote',
   gitBranchRename: 'git:branchRename',
   gitConflictRead: 'git:conflictRead',
   gitConflictResolve: 'git:conflictResolve',

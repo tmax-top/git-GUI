@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   abortOp,
@@ -7,6 +8,7 @@ import {
   cherryPick,
   continueOp,
   deleteBranch,
+  deleteRemoteBranch,
   getOpState,
   merge,
   rebase,
@@ -391,6 +393,30 @@ describe('branches', () => {
     git(d, 'branch', 'old-name')
     await renameBranch(d, 'old-name', 'new-name')
     expect(git(d, 'branch', '--list', 'new-name').trim()).toContain('new-name')
+  })
+
+  it('deleteRemoteBranch drops the remote ref and keeps the local branch', async () => {
+    const r = repo()
+    const d = r.dir
+    const remote = mkdtempSync(join(tmpdir(), 'gitgui-remote-'))
+    try {
+      git(remote, 'init', '--bare', '-b', 'main')
+      commitFile(d, 'a.txt', 'a\n', 'init')
+      git(d, 'remote', 'add', 'origin', remote)
+      git(d, 'push', '-u', 'origin', 'main')
+      git(d, 'branch', 'feature')
+      git(d, 'push', 'origin', 'feature')
+      expect(git(remote, 'branch', '--list')).toContain('feature')
+
+      await deleteRemoteBranch(d, 'origin', 'feature')
+
+      expect(git(remote, 'branch', '--list')).not.toContain('feature')
+      // The local branch must survive — that is the whole point of splitting
+      // the two delete paths.
+      expect(git(d, 'branch', '--list', 'feature').trim()).toContain('feature')
+    } finally {
+      rmSync(remote, { recursive: true, force: true })
+    }
   })
 })
 

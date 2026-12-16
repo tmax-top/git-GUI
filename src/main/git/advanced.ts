@@ -416,6 +416,22 @@ export async function deleteBranch(repoPath: string, name: string, force = false
   )
 }
 
+/**
+ * Delete a branch on the remote (`git push <remote> --delete <branch>`).
+ * Only remote branches go through here — local branches use deleteBranch.
+ */
+export async function deleteRemoteBranch(
+  repoPath: string,
+  remote: string,
+  branch: string
+): Promise<void> {
+  assertBranchName(remote)
+  assertBranchName(branch)
+  await repoQueue.run(repoPath, () =>
+    execGitOrThrow({ cwd: repoPath, args: ['push', remote, '--delete', branch] })
+  )
+}
+
 export async function renameBranch(repoPath: string, from: string, to: string): Promise<void> {
   assertBranchName(from)
   assertBranchName(to)

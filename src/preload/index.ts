@@ -156,6 +156,7 @@ export interface GitGuiApi {
   gitTagCreate(args: { repoPath: string; name: string; message?: string; oid?: string }): Promise<void>
   gitTagDelete(args: { repoPath: string; names: string[] }): Promise<void>
   gitBranchDelete(args: { repoPath: string; name: string; force?: boolean }): Promise<void>
+  gitBranchDeleteRemote(args: { repoPath: string; remote: string; branch: string }): Promise<void>
   gitBranchRename(args: { repoPath: string; from: string; to: string }): Promise<void>
   gitConflictRead(args: { repoPath: string; path: string }): Promise<ConflictFileDto>
   gitSearch(args: {
@@ -334,6 +335,7 @@ const api: GitGuiApi = {
   gitTagCreate: (args) => ipcRenderer.invoke(IPC.gitTagCreate, args),
   gitTagDelete: (args) => ipcRenderer.invoke(IPC.gitTagDelete, args),
   gitBranchDelete: (args) => ipcRenderer.invoke(IPC.gitBranchDelete, args),
+  gitBranchDeleteRemote: (args) => ipcRenderer.invoke(IPC.gitBranchDeleteRemote, args),
   gitBranchRename: (args) => ipcRenderer.invoke(IPC.gitBranchRename, args),
   gitConflictRead: (args) => ipcRenderer.invoke(IPC.gitConflictRead, args),
   gitSearch: (args) => ipcRenderer.invoke(IPC.gitSearch, args),
