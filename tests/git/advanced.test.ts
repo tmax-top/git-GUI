@@ -111,6 +111,37 @@ describe('merge', () => {
     await expect(merge(r.dir, 'nope-branch')).rejects.toThrow()
   })
 
+  it('supports --no-ff with custom message and --ff-only', async () => {
+    const r = repo()
+    const d = r.dir
+    commitFile(d, 'a.txt', 'a\n', 'init')
+    git(d, 'checkout', '-b', 'feat-noff')
+    commitFile(d, 'b.txt', 'b\n', 'feat work')
+    git(d, 'checkout', 'main')
+
+    // Even on a linear branch, --no-ff creates a 2-parent merge commit with custom message
+    const noffRes = await merge(d, 'feat-noff', { noFF: true, message: 'merge feat-noff' })
+    expect(noffRes.conflicts).toEqual([])
+    const parents = git(d, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')
+    expect(parents.length).toBe(3) // commit + 2 parents
+    expect(git(d, 'log', '-1', '--format=%s').trim()).toBe('merge feat-noff')
+
+    // --ff-only succeeds when linear
+    git(d, 'checkout', '-b', 'feat-ff')
+    commitFile(d, 'c.txt', 'c\n', 'ff work')
+    git(d, 'checkout', 'main')
+    const ffRes = await merge(d, 'feat-ff', { ffOnly: true })
+    expect(ffRes.conflicts).toEqual([])
+    expect(existsSync(join(d, 'c.txt'))).toBe(true)
+
+    // --ff-only throws when branches diverged
+    git(d, 'checkout', '-b', 'diverged')
+    commitFile(d, 'd.txt', 'd\n', 'diverged work')
+    git(d, 'checkout', 'main')
+    commitFile(d, 'e.txt', 'e\n', 'main work')
+    await expect(merge(d, 'diverged', { ffOnly: true })).rejects.toThrow()
+  })
+
   it('skip/continue without an operation throw', async () => {
     const r = repo()
     commitFile(r.dir, 'a.txt', 'a\n', 'init')

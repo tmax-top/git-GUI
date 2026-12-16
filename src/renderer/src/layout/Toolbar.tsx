@@ -6,6 +6,8 @@ import {
   faCloudArrowDown,
   faArrowDown,
   faArrowUp,
+  faCodeBranch,
+  faCodeMerge,
   faMagnifyingGlass,
   faTerminal,
   faCodePullRequest,
@@ -36,10 +38,13 @@ function describeUndo(d?: UndoDescriptionDto): string {
 
 export const Toolbar = memo(function Toolbar(): React.JSX.Element {
   const status = useApp((s) => s.status)
+  const opState = useApp((s) => s.opState)
   const sync = useApp((s) => s.sync)
   const fetchNow = useApp((s) => s.fetch)
   const pull = useApp((s) => s.pull)
   const push = useApp((s) => s.push)
+  const openCreateBranch = useApp((s) => s.openCreateBranch)
+  const openMergeDialog = useApp((s) => s.openMergeDialog)
   const cancelSync = useApp((s) => s.cancelSync)
   const refreshWithRemote = useApp((s) => s.refreshWithRemote)
   const settings = useApp((s) => s.settings)
@@ -171,6 +176,31 @@ export const Toolbar = memo(function Toolbar(): React.JSX.Element {
         >
           <FontAwesomeIcon icon={faArrowUp} className="h-3.5 w-3.5 text-emerald-400" />
           <span>{t('toolbar.push')}</span>
+        </button>
+      </Tip>
+
+      <span className="mx-1 h-4 w-px bg-zinc-700" />
+
+      <Tip label={t('toolbar.branchTip')}>
+        <button
+          className={`${btnGhost()} flex items-center gap-1.5 px-2.5 py-1 text-xs`}
+          disabled={disabled}
+          onClick={() => openCreateBranch()}
+          data-testid="toolbar-branch"
+        >
+          <FontAwesomeIcon icon={faCodeBranch} className="h-3.5 w-3.5 text-zinc-400" />
+          <span>{t('toolbar.branch')}</span>
+        </button>
+      </Tip>
+      <Tip label={opState?.kind ? t('toolbar.mergeDisabledOpTip') : t('toolbar.mergeTip')}>
+        <button
+          className={`${btnGhost()} flex items-center gap-1.5 px-2.5 py-1 text-xs`}
+          disabled={disabled || Boolean(opState?.kind)}
+          onClick={openMergeDialog}
+          data-testid="toolbar-merge"
+        >
+          <FontAwesomeIcon icon={faCodeMerge} className="h-3.5 w-3.5 text-zinc-400" />
+          <span>{t('toolbar.merge')}</span>
         </button>
       </Tip>
 

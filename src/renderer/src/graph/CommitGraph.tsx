@@ -49,6 +49,7 @@ export const CommitGraph = memo(function CommitGraph(): React.JSX.Element {
   const revert = useApp((s) => s.revert)
   const reset = useApp((s) => s.reset)
   const tagCreate = useApp((s) => s.tagCreate)
+  const openCreateBranch = useApp((s) => s.openCreateBranch)
   const openRebaseDialog = useApp((s) => s.openRebaseDialog)
   const setConfirm = useApp((s) => s.setConfirm)
   const setPrompt = useApp((s) => s.setPrompt)
@@ -358,6 +359,10 @@ export const CommitGraph = memo(function CommitGraph(): React.JSX.Element {
           }
         },
         { separator: true },
+        {
+          label: t('menu.branchHere'),
+          onClick: () => openCreateBranch(oid)
+        },
         {
           label: t('menu.tagHere'),
           onClick: () =>

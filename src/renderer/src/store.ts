@@ -123,6 +123,11 @@ interface AppState {
   menu: MenuState | null
   prompt: PromptState | null
   rebaseDialog: RebaseDialogState | null
+  /** Create branch dialog visibility and optional pre-filled start point (e.g. commit OID). */
+  createBranchOpen: boolean
+  createBranchStartPoint: string | null
+  /** Merge branch dialog visibility. */
+  mergeDialogOpen: boolean
   /** Global search dialog visibility (commit / file path / content scopes). */
   searchOpen: boolean
   /** Settings dialog visibility (auto-fetch / prune / activity log). */
@@ -196,7 +201,11 @@ interface AppState {
   push(forceWithLease?: boolean): Promise<void>
   cancelSync(): Promise<void>
 
-  merge(branch: string, opts?: { noFF?: boolean; ffOnly?: boolean; message?: string }): Promise<void>
+  merge(branch: string, opts?: { noFF?: boolean; ffOnly?: boolean; message?: string }): Promise<boolean>
+  openCreateBranch(startPoint?: string): void
+  closeCreateBranch(): void
+  openMergeDialog(): void
+  closeMergeDialog(): void
   rebase(upstream: string, opts?: { autostash?: boolean }): Promise<void>
   rebaseInteractive(upstream: string, ops: RebaseOpDto[]): Promise<void>
   openRebaseDialog(state: RebaseDialogState): void
@@ -260,6 +269,7 @@ interface AppState {
   stashDrop(ref?: string): Promise<void>
   tagCreate(name: string, message?: string, oid?: string): Promise<void>
   tagDelete(names: string[]): Promise<void>
+  branchCreate(name: string, opts?: { startPoint?: string; checkout?: boolean }): Promise<void>
   branchDelete(name: string, force?: boolean): Promise<void>
   /** Delete a branch on the remote (`git push <remote> --delete`); local refs untouched. */
   branchDeleteRemote(fullName: string): Promise<void>
@@ -446,20 +456,22 @@ export const useApp = create<AppState>((set, get) => {
   async function runHistoryOp(
     fn: () => Promise<ConflictsDto | void>,
     undo?: UndoOp
-  ): Promise<void> {
+  ): Promise<boolean> {
     const repoPath = get().repoPath
-    if (!repoPath) return
+    if (!repoPath) return false
     const worktree = undo?.worktree ?? false
     const before = undo ? await captureUndo(worktree) : null
     let conflicted = false
+    let ok = true
     try {
       const res = await fn()
       conflicted = !!(res && 'conflicts' in res && res.conflicts.length > 0)
     } catch (e) {
+      ok = false
       set({ error: errText(e) })
     }
-    // A conflicted op is mid-flight (opAbort recovers) — don't stack it.
-    if (undo && !conflicted) await recordUndo(undo, before, worktree)
+    // A conflicted or failed op must not be pushed onto the undo stack.
+    if (ok && undo && !conflicted) await recordUndo(undo, before, worktree)
     await get().refreshAll()
     // Surface the conflict list so the user gets an actionable prompt rather
     // than just "the operation failed".
@@ -467,6 +479,7 @@ export const useApp = create<AppState>((set, get) => {
     if (op?.kind && op.conflicts.length > 0) {
       set({ conflictPrompt: { kind: op.kind, files: op.conflicts } })
     }
+    return ok
   }
 
   return {
@@ -496,6 +509,9 @@ export const useApp = create<AppState>((set, get) => {
     menu: null,
     prompt: null,
     rebaseDialog: null,
+    createBranchOpen: false,
+    createBranchStartPoint: null,
+    mergeDialogOpen: false,
     searchOpen: false,
     settingsOpen: false,
     terminalOpen: false,
@@ -631,6 +647,9 @@ export const useApp = create<AppState>((set, get) => {
           menu: null,
           prompt: null,
           rebaseDialog: null,
+          createBranchOpen: false,
+          createBranchStartPoint: null,
+          mergeDialogOpen: false,
           searchOpen: false,
           settingsOpen: false,
           undoInfo: { canUndo: false, canRedo: false }
@@ -692,6 +711,9 @@ export const useApp = create<AppState>((set, get) => {
           menu: null,
           prompt: null,
           rebaseDialog: null,
+          createBranchOpen: false,
+          createBranchStartPoint: null,
+          mergeDialogOpen: false,
           searchOpen: false,
           settingsOpen: false,
           activeRepoRef: null,
@@ -1071,13 +1093,29 @@ export const useApp = create<AppState>((set, get) => {
       if (sync) await window.api.gitCancel(sync.opId)
     },
 
-    async merge(branch, opts): Promise<void> {
+    async merge(branch, opts): Promise<boolean> {
       const repoPath = get().repoPath
-      if (!repoPath) return
-      await runHistoryOp(
+      if (!repoPath) return false
+      return runHistoryOp(
         () => window.api.gitMerge({ repoPath, branch, ...opts }),
         { desc: 'undo.desc.merge', params: { branch }, worktree: true }
       )
+    },
+
+    openCreateBranch(startPoint?: string): void {
+      set({ createBranchOpen: true, createBranchStartPoint: startPoint ?? null })
+    },
+
+    closeCreateBranch(): void {
+      set({ createBranchOpen: false, createBranchStartPoint: null })
+    },
+
+    openMergeDialog(): void {
+      set({ mergeDialogOpen: true })
+    },
+
+    closeMergeDialog(): void {
+      set({ mergeDialogOpen: false })
     },
 
     async rebase(upstream, opts): Promise<void> {
@@ -1612,6 +1650,31 @@ export const useApp = create<AppState>((set, get) => {
         () => window.api.gitTagDelete({ repoPath, names }),
         { desc: 'undo.desc.tagDelete', params: { n: names.length } }
       )
+    },
+
+    async branchCreate(name, opts): Promise<void> {
+      const repoPath = get().repoPath
+      if (!repoPath) return
+      const worktree = Boolean(opts?.checkout)
+      const before = await captureUndo(worktree)
+      try {
+        await window.api.gitBranchCreate({
+          repoPath,
+          name,
+          startPoint: opts?.startPoint,
+          checkout: opts?.checkout
+        })
+        await recordUndo(
+          { desc: 'undo.desc.branchCreate', params: { name }, worktree },
+          before,
+          worktree
+        )
+        await get().refreshAll()
+      } catch (e) {
+        set({ error: errText(e) })
+        await get().refreshAll()
+        throw e
+      }
     },
 
     async branchDelete(name, force): Promise<void> {

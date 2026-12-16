@@ -30,9 +30,22 @@ export function cleanGitStderr(stderr: string): string {
     .split('\n')
     .filter((line) => {
       const trimmed = line.trim()
-      if (trimmed.startsWith('** WARNING: connection is not using a post-quantum key exchange algorithm')) return false
-      if (trimmed.startsWith('** This session may be vulnerable to "store now, decrypt later" attacks')) return false
-      if (trimmed.startsWith('** The server may need to be upgraded. See https://openssh.com/pq.html')) return false
+      if (
+        trimmed.startsWith(
+          '** WARNING: connection is not using a post-quantum key exchange algorithm'
+        )
+      )
+        return false
+      if (
+        trimmed.startsWith(
+          '** This session may be vulnerable to "store now, decrypt later" attacks'
+        )
+      )
+        return false
+      if (
+        trimmed.startsWith('** The server may need to be upgraded. See https://openssh.com/pq.html')
+      )
+        return false
       return true
     })
     .join('\n')
@@ -45,13 +58,80 @@ export class GitExecError extends Error {
     public readonly args: string[]
   ) {
     const cleaned = cleanGitStderr(result.stderr)
-    super(`git ${args.join(' ')} exited with code ${result.code}: ${cleaned || result.stdout.trim()}`)
+    super(
+      withSshHint(
+        `git ${args.join(' ')} exited with code ${result.code}: ${cleaned || result.stdout.trim()}`,
+        result.stderr
+      )
+    )
     this.name = 'GitExecError'
   }
 }
 
+/**
+ * Actionable hints for the SSH failure modes a GUI user cannot otherwise
+ * diagnose: the app has no tty, so git/ssh can only report the raw failure.
+ */
+const SSH_FAILURE_HINTS: Array<[RegExp, string]> = [
+  [
+    /Host key verification failed/i,
+    'SSH 主机指纹未受信任：先在终端执行一次 `ssh -T git@<host>` 接受指纹，再重试。'
+  ],
+  [
+    /Permission denied \(publickey/i,
+    'SSH 公钥认证失败：确认公钥已添加到代码托管平台，且私钥已加载（`ssh-add ~/.ssh/id_rsa`）。'
+  ],
+  [/no such identity/i, 'SSH 私钥不存在：检查 ~/.ssh/config 或 GIT_SSH_COMMAND 指定的密钥路径。'],
+  [
+    /Could not resolve hostname|Connection timed out|Connection refused|Network is unreachable/i,
+    'SSH 无法连接主机：检查网络、代理设置与主机名是否正确。'
+  ]
+]
+
+/** Return an actionable hint for a failed SSH command, or null if none applies. */
+export function describeSshFailure(stderr: string): string | null {
+  if (!stderr) return null
+  for (const [pattern, hint] of SSH_FAILURE_HINTS) {
+    if (pattern.test(stderr)) return hint
+  }
+  return null
+}
+
+/** Append an actionable SSH hint to an error message when one applies. */
+export function withSshHint(message: string, stderr: string): string {
+  const hint = describeSshFailure(stderr)
+  return hint ? `${message}\n${hint}` : message
+}
+
 export function gitBin(): string {
   return process.env.GIT_GUI_GIT_PATH || 'git'
+}
+
+/**
+ * Environment for every git invocation.
+ *
+ * `GIT_TERMINAL_PROMPT=0` keeps HTTPS from blocking on a credential prompt, and
+ * SSH runs with `BatchMode=yes` for the same reason: the GUI has no tty, so an
+ * ssh prompt (passphrase, host key) would hang the operation instead of failing
+ * with something the user can act on. An explicit `GIT_SSH_COMMAND`/`GIT_SSH`
+ * from the user's environment always wins.
+ */
+function gitEnv(extra?: Record<string, string>): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...extra,
+    LC_ALL: 'C',
+    LANG: 'C',
+    LANGUAGE: 'C',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_PAGER: 'cat',
+    PAGER: 'cat'
+  }
+  if (!env['GIT_SSH_COMMAND'] && !env['GIT_SSH']) {
+    env['GIT_SSH_COMMAND'] = 'ssh -o BatchMode=yes'
+  }
+  return env
 }
 
 export interface ActiveProfileConfig {
@@ -75,24 +155,16 @@ export function execGit(opts: GitExecOptions): Promise<GitExecResult> {
     const profileArgs: string[] = []
     if (activeProfileConfig) {
       if (activeProfileConfig.name) profileArgs.push('-c', `user.name=${activeProfileConfig.name}`)
-      if (activeProfileConfig.email) profileArgs.push('-c', `user.email=${activeProfileConfig.email}`)
-      if (activeProfileConfig.signingKey) profileArgs.push('-c', `user.signingkey=${activeProfileConfig.signingKey}`)
+      if (activeProfileConfig.email)
+        profileArgs.push('-c', `user.email=${activeProfileConfig.email}`)
+      if (activeProfileConfig.signingKey)
+        profileArgs.push('-c', `user.signingkey=${activeProfileConfig.signingKey}`)
     }
 
     const child = spawn(gitBin(), ['-c', 'core.quotepath=false', ...profileArgs, ...opts.args], {
       cwd: opts.cwd,
       windowsHide: true,
-      env: {
-        ...process.env,
-        ...opts.env,
-        LC_ALL: 'C',
-        LANG: 'C',
-        LANGUAGE: 'C',
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_OPTIONAL_LOCKS: '0',
-        GIT_PAGER: 'cat',
-        PAGER: 'cat'
-      },
+      env: gitEnv(opts.env),
       stdio: ['pipe', 'pipe', 'pipe']
     })
 

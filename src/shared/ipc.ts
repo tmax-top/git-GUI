@@ -591,6 +591,13 @@ export const tagDeleteRequestSchema = z.object({
   names: z.array(z.string().min(1).max(255)).min(1).max(100)
 })
 
+export const branchCreateRequestSchema = z.object({
+  repoPath: repoPathSchema,
+  name: z.string().min(1).max(4096),
+  startPoint: refSchema.optional(),
+  checkout: z.boolean().optional()
+})
+
 export const branchDeleteRequestSchema = z.object({
   repoPath: repoPathSchema,
   name: z.string().min(1).max(4096),

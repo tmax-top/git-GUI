@@ -155,6 +155,12 @@ export interface GitGuiApi {
   gitStashDrop(args: { repoPath: string; ref?: string }): Promise<void>
   gitTagCreate(args: { repoPath: string; name: string; message?: string; oid?: string }): Promise<void>
   gitTagDelete(args: { repoPath: string; names: string[] }): Promise<void>
+  gitBranchCreate(args: {
+    repoPath: string
+    name: string
+    startPoint?: string
+    checkout?: boolean
+  }): Promise<void>
   gitBranchDelete(args: { repoPath: string; name: string; force?: boolean }): Promise<void>
   gitBranchDeleteRemote(args: { repoPath: string; remote: string; branch: string }): Promise<void>
   gitBranchRename(args: { repoPath: string; from: string; to: string }): Promise<void>
@@ -334,6 +340,7 @@ const api: GitGuiApi = {
   gitStashDrop: (args) => ipcRenderer.invoke(IPC.gitStashDrop, args),
   gitTagCreate: (args) => ipcRenderer.invoke(IPC.gitTagCreate, args),
   gitTagDelete: (args) => ipcRenderer.invoke(IPC.gitTagDelete, args),
+  gitBranchCreate: (args) => ipcRenderer.invoke(IPC.gitBranchCreate, args),
   gitBranchDelete: (args) => ipcRenderer.invoke(IPC.gitBranchDelete, args),
   gitBranchDeleteRemote: (args) => ipcRenderer.invoke(IPC.gitBranchDeleteRemote, args),
   gitBranchRename: (args) => ipcRenderer.invoke(IPC.gitBranchRename, args),

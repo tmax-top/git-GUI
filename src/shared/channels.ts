@@ -49,6 +49,7 @@ export const IPC = {
   gitStashDrop: 'git:stashDrop',
   gitTagCreate: 'git:tagCreate',
   gitTagDelete: 'git:tagDelete',
+  gitBranchCreate: 'git:branchCreate',
   gitBranchDelete: 'git:branchDelete',
   gitBranchDeleteRemote: 'git:branchDeleteRemote',
   gitBranchRename: 'git:branchRename',

@@ -4,7 +4,14 @@ import { t, tf } from '../i18n'
 import { Modal, btnGhost, btnPrimary, inputClass } from '../components/Modal'
 import { basename } from '../utils/format'
 import type { ProgressEventDto } from '@shared/ipc'
-import { parseRepoRef, type ProviderAccountDto, type RemoteRepoDto } from '@shared/providers'
+import {
+  parseRepoRef,
+  isSshUrl,
+  toSshUrl,
+  toHttpsUrl,
+  type ProviderAccountDto,
+  type RemoteRepoDto
+} from '@shared/providers'
 
 function defaultNameFromUrl(url: string): string {
   const ref = parseRepoRef(url)
@@ -66,6 +73,18 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
   }, [loadRepos])
 
   const repoRef = parseRepoRef(url)
+  const usingSsh = isSshUrl(url)
+
+  /** Clone URL for a remote repo row, honoring the selected transport. */
+  const cloneUrlFor = (r: RemoteRepoDto): string =>
+    usingSsh ? (r.sshUrl ?? toSshUrl(r.cloneUrl) ?? r.cloneUrl) : r.cloneUrl
+
+  /** Rows stay selected across a transport switch on the same repo. */
+  const isSelectedRepo = (r: RemoteRepoDto): boolean => {
+    const target = parseRepoRef(r.cloneUrl)
+    if (!target || !repoRef) return url === cloneUrlFor(r)
+    return target.canonical === repoRef.canonical
+  }
 
   useEffect(() => {
     if (!cloning) return
@@ -77,7 +96,10 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
     if (d) setDir(d)
   }
 
-  const targetDir = dir && (name.trim() || defaultNameFromUrl(url)) ? `${dir}/${name.trim() || defaultNameFromUrl(url)}` : ''
+  const targetDir =
+    dir && (name.trim() || defaultNameFromUrl(url))
+      ? `${dir}/${name.trim() || defaultNameFromUrl(url)}`
+      : ''
 
   const startClone = async (): Promise<void> => {
     if (!url.trim() || !dir) return
@@ -225,12 +247,12 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
                     </div>
                   ) : (
                     filteredRepos.slice(0, 100).map((r) => {
-                      const isSelected = url === r.cloneUrl
+                      const isSelected = isSelectedRepo(r)
                       return (
                         <div
                           key={r.id}
                           onClick={() => {
-                            setUrl(r.cloneUrl)
+                            setUrl(cloneUrlFor(r))
                             setName(r.name)
                           }}
                           className={`flex cursor-pointer items-center justify-between rounded px-2.5 py-1.5 text-xs transition ${
@@ -240,9 +262,13 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
                           }`}
                         >
                           <div className="flex flex-col min-w-0 pr-2">
-                            <span className="font-semibold truncate text-zinc-100">{r.fullName}</span>
+                            <span className="font-semibold truncate text-zinc-100">
+                              {r.fullName}
+                            </span>
                             {r.description && (
-                              <span className="text-[11px] text-zinc-500 truncate">{r.description}</span>
+                              <span className="text-[11px] text-zinc-500 truncate">
+                                {r.description}
+                              </span>
                             )}
                           </div>
                           {r.defaultBranch && (
@@ -272,7 +298,10 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
               data-testid="clone-url-input"
             />
             {repoRef && (
-              <div className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-400" data-testid="clone-repo-badge">
+              <div
+                className="mt-1.5 flex items-center gap-1.5 text-xs text-sky-400"
+                data-testid="clone-repo-badge"
+              >
                 <span className="rounded bg-sky-950 px-1.5 py-0.5 font-medium text-sky-300">
                   {repoRef.provider === 'github' ? 'GitHub' : 'Azure DevOps'}
                 </span>
@@ -280,6 +309,36 @@ export function CloneDialog(props: { onClose: () => void }): React.JSX.Element {
               </div>
             )}
           </label>
+        )}
+        {repoRef && (
+          <div className="flex items-center gap-2 text-xs" data-testid="clone-protocol-toggle">
+            <span className="text-zinc-400">{t('clone.protocol')}</span>
+            {(
+              [
+                { id: 'https', label: t('clone.protocolHttps'), next: toHttpsUrl(url) },
+                { id: 'ssh', label: t('clone.protocolSsh'), next: toSshUrl(url) }
+              ] as const
+            ).map((opt) => {
+              const active = opt.id === 'ssh' ? usingSsh : !usingSsh
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={cloning || !opt.next}
+                  onClick={() => {
+                    if (opt.next) setUrl(opt.next)
+                  }}
+                  className={`rounded px-2 py-0.5 font-medium transition disabled:opacity-40 ${
+                    active
+                      ? 'bg-emerald-900/60 text-emerald-300'
+                      : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              )
+            })}
+          </div>
         )}
         <label className="block">
           <span className="mb-1 block text-zinc-400">{t('clone.dir')}</span>
@@ -412,7 +471,11 @@ export function InitDialog(props: { onClose: () => void }): React.JSX.Element {
         </label>
         <label className="block">
           <span className="mb-1 block text-zinc-400">{t('init.branch')}</span>
-          <input className={inputClass()} value={branch} onChange={(e) => setBranch(e.target.value)} />
+          <input
+            className={inputClass()}
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+          />
         </label>
         {error && <div className="text-xs text-rose-400">{error}</div>}
       </div>

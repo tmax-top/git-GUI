@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build & package outputs
+out/
+dist/
+
+# OS & logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Local environment & secrets
+.env
+.env.*
+!.env.example
+
+# Editor / AI tool scratch
+.workbuddy-ai/

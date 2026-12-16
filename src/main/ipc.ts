@@ -8,6 +8,7 @@ import {
   activityListRequestSchema,
   applyHunkRequestSchema,
   blobRequestSchema,
+  branchCreateRequestSchema,
   branchDeleteRequestSchema,
   branchDeleteRemoteRequestSchema,
   branchRenameRequestSchema,
@@ -126,6 +127,7 @@ import {
   cleanPaths,
   cloneRepo,
   commit,
+  createBranch,
   discardPaths,
   execGit,
   fetch,
@@ -665,6 +667,10 @@ export function registerIpcHandlers(): void {
 
   handle(IPC.gitTagDelete, tagDeleteRequestSchema, async (arg) => {
     await tagDelete(arg.repoPath, arg.names)
+  })
+
+  handle(IPC.gitBranchCreate, branchCreateRequestSchema, async (arg) => {
+    await createBranch(arg.repoPath, arg.name, arg.startPoint, { checkout: arg.checkout })
   })
 
   handle(IPC.gitBranchDelete, branchDeleteRequestSchema, async (arg) => {

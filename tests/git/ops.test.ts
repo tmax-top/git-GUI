@@ -136,6 +136,36 @@ describe('ops on real repos', () => {
       repo.cleanup()
     }
   })
+
+  it('createBranch supports startPoint, checkout option, and rejects invalid refs', async () => {
+    const repo = makeTempRepo()
+    try {
+      writeFileSync(join(repo.dir, 'a.txt'), '1\n', 'utf8')
+      await addPaths(repo.dir, ['a.txt'])
+      await commit(repo.dir, { message: 'first' })
+      const firstOid = git(repo.dir, 'rev-parse', 'HEAD').trim()
+
+      writeFileSync(join(repo.dir, 'b.txt'), '2\n', 'utf8')
+      await addPaths(repo.dir, ['b.txt'])
+      await commit(repo.dir, { message: 'second' })
+
+      // Create branch at earlier commit without checking out
+      await createBranch(repo.dir, 'from-first', firstOid, { checkout: false })
+      expect(git(repo.dir, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('main')
+      expect(git(repo.dir, 'rev-parse', 'from-first').trim()).toBe(firstOid)
+
+      // Create branch at earlier commit and checkout atomically
+      await createBranch(repo.dir, 'checked-out', firstOid, { checkout: true })
+      expect(git(repo.dir, 'symbolic-ref', '--short', 'HEAD').trim()).toBe('checked-out')
+      expect(git(repo.dir, 'rev-parse', 'HEAD').trim()).toBe(firstOid)
+
+      // Reject flag-like or range-like ref arguments
+      await expect(createBranch(repo.dir, '--bad')).rejects.toThrow(/invalid ref/)
+      await expect(createBranch(repo.dir, 'ok', 'a..b')).rejects.toThrow(/invalid ref/)
+    } finally {
+      repo.cleanup()
+    }
+  })
 })
 
 describe('execGit basics', () => {

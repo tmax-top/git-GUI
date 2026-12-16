@@ -7,6 +7,7 @@ import { StatusBar } from './StatusBar'
 import { OpBanner } from './OpBanner'
 import { PromptModal } from './PromptModal'
 import { RebaseDialog } from './RebaseDialog'
+import { CreateBranchDialog, MergeBranchDialog } from './BranchMergeDialogs'
 import { SearchDialog } from './SearchDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { CommitGraph } from '../graph/CommitGraph'
@@ -111,6 +112,8 @@ function GlobalMenu(): React.JSX.Element | null {
 export function AppShell(): React.JSX.Element {
   const settingsOpen = useApp((s) => s.settingsOpen)
   const createPrOpen = useApp((s) => s.createPrOpen)
+  const createBranchOpen = useApp((s) => s.createBranchOpen)
+  const mergeDialogOpen = useApp((s) => s.mergeDialogOpen)
   const left = useResizableSetting('leftPanelWidth', 224, 160, 600)
   const right = useResizableSetting('rightPanelWidth', 320, 220, 700)
   const split = useResizableSetting('graphSplitPct', 55, 15, 85)
@@ -158,6 +161,8 @@ export function AppShell(): React.JSX.Element {
       <PushConflictModal />
       <PromptModal />
       <RebaseDialog />
+      {createBranchOpen && <CreateBranchDialog />}
+      {mergeDialogOpen && <MergeBranchDialog />}
       <SearchDialog />
       {settingsOpen && <SettingsDialog />}
       <GlobalMenu />

@@ -175,6 +175,33 @@ node scripts/fix-pty-perms.js
 
 设置通过 IPC 用 Zod 校验后写入用户数据目录（macOS 为 `~/Library/Application Support/git-gui/settings.json`，Windows 在 `%APPDATA%` 下的同名目录）。若控制台出现 `ZodError`，说明传入值不符合 schema（例如宽度必须是整数），该次写入会被丢弃。想重置全部配置，删掉该目录即可。
 
+### 6. 克隆 / 拉取私有仓库报 `could not read Password ... terminal prompts disabled`
+
+HTTPS 远端需要凭据，而桌面端没有终端可供 git 弹窗输入（应用统一设置 `GIT_TERMINAL_PROMPT=0`），于是直接 128 失败。
+
+两种解决方式：
+
+**推荐：改用 SSH**
+
+1. 克隆弹窗里把「传输协议」切到 **SSH**（粘贴远程仓库列表中的仓库时会自动使用其 `sshUrl`）。
+2. 首次连接某台主机需要先接受指纹，否则会报 `Host key verification failed`：
+
+   ```bash
+   ssh -T git@ssh.dev.azure.com    # Azure DevOps
+   ssh -T git@github.com           # GitHub
+   ```
+
+3. 私钥带 passphrase 时需先加载到 agent：`ssh-add ~/.ssh/id_rsa`。应用内 SSH 以 `BatchMode=yes` 运行（无 tty 时不会挂死），加载失败会直接给出可读提示而不是卡住。
+
+**改用 HTTPS**：需要让系统凭据链能拿到密码，例如先把 PAT 写入 osxkeychain：
+
+```bash
+read -rs PAT
+printf "protocol=https\nhost=dev.azure.com\nusername=<你的账号>\npassword=%s\n\n" "$PAT" | git credential-osxkeychain store
+```
+
+自定义 SSH 命令（跳板、指定密钥等）直接设置 `GIT_SSH_COMMAND` 环境变量启动应用即可，应用不会覆盖已有值。
+
 ## 目录结构
 
 ```
