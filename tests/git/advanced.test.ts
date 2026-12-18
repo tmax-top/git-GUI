@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   abortOp,
@@ -7,6 +8,7 @@ import {
   cherryPick,
   continueOp,
   deleteBranch,
+  deleteRemoteBranch,
   getOpState,
   merge,
   rebase,
@@ -107,6 +109,37 @@ describe('merge', () => {
     const r = repo()
     commitFile(r.dir, 'a.txt', 'a\n', 'init')
     await expect(merge(r.dir, 'nope-branch')).rejects.toThrow()
+  })
+
+  it('supports --no-ff with custom message and --ff-only', async () => {
+    const r = repo()
+    const d = r.dir
+    commitFile(d, 'a.txt', 'a\n', 'init')
+    git(d, 'checkout', '-b', 'feat-noff')
+    commitFile(d, 'b.txt', 'b\n', 'feat work')
+    git(d, 'checkout', 'main')
+
+    // Even on a linear branch, --no-ff creates a 2-parent merge commit with custom message
+    const noffRes = await merge(d, 'feat-noff', { noFF: true, message: 'merge feat-noff' })
+    expect(noffRes.conflicts).toEqual([])
+    const parents = git(d, 'rev-list', '--parents', '-n', '1', 'HEAD').trim().split(' ')
+    expect(parents.length).toBe(3) // commit + 2 parents
+    expect(git(d, 'log', '-1', '--format=%s').trim()).toBe('merge feat-noff')
+
+    // --ff-only succeeds when linear
+    git(d, 'checkout', '-b', 'feat-ff')
+    commitFile(d, 'c.txt', 'c\n', 'ff work')
+    git(d, 'checkout', 'main')
+    const ffRes = await merge(d, 'feat-ff', { ffOnly: true })
+    expect(ffRes.conflicts).toEqual([])
+    expect(existsSync(join(d, 'c.txt'))).toBe(true)
+
+    // --ff-only throws when branches diverged
+    git(d, 'checkout', '-b', 'diverged')
+    commitFile(d, 'd.txt', 'd\n', 'diverged work')
+    git(d, 'checkout', 'main')
+    commitFile(d, 'e.txt', 'e\n', 'main work')
+    await expect(merge(d, 'diverged', { ffOnly: true })).rejects.toThrow()
   })
 
   it('skip/continue without an operation throw', async () => {
@@ -391,6 +424,30 @@ describe('branches', () => {
     git(d, 'branch', 'old-name')
     await renameBranch(d, 'old-name', 'new-name')
     expect(git(d, 'branch', '--list', 'new-name').trim()).toContain('new-name')
+  })
+
+  it('deleteRemoteBranch drops the remote ref and keeps the local branch', async () => {
+    const r = repo()
+    const d = r.dir
+    const remote = mkdtempSync(join(tmpdir(), 'gitgui-remote-'))
+    try {
+      git(remote, 'init', '--bare', '-b', 'main')
+      commitFile(d, 'a.txt', 'a\n', 'init')
+      git(d, 'remote', 'add', 'origin', remote)
+      git(d, 'push', '-u', 'origin', 'main')
+      git(d, 'branch', 'feature')
+      git(d, 'push', 'origin', 'feature')
+      expect(git(remote, 'branch', '--list')).toContain('feature')
+
+      await deleteRemoteBranch(d, 'origin', 'feature')
+
+      expect(git(remote, 'branch', '--list')).not.toContain('feature')
+      // The local branch must survive — that is the whole point of splitting
+      // the two delete paths.
+      expect(git(d, 'branch', '--list', 'feature').trim()).toContain('feature')
+    } finally {
+      rmSync(remote, { recursive: true, force: true })
+    }
   })
 })
 

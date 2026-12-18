@@ -2,7 +2,7 @@ import * as electron from 'electron'
 import { join } from 'path'
 import { disposeWatchers, registerIpcHandlers } from './ipc'
 
-const { app, BrowserWindow } = electron
+const { app, BrowserWindow, shell } = electron
 
 // ELECTRON_RUN_AS_NODE makes Electron behave like plain Node, in which case
 // `require('electron')` yields the binary path and none of the APIs exist.
@@ -21,6 +21,16 @@ if (!app) {
 // `scripts/cdp-probe.js` talks to this port.
 if (!app.isPackaged) {
   app.commandLine.appendSwitch('remote-debugging-port', '9222')
+}
+
+const isExternalUrl = (url: string): boolean => /^https?:\/\//i.test(url)
+
+/** Hand an http(s) URL to the OS default browser; ignore anything else. */
+function openInSystemBrowser(url: string): void {
+  if (!isExternalUrl(url)) return
+  void shell.openExternal(url).catch(() => {
+    /* no default browser / user cancelled */
+  })
 }
 
 const gotLock = app.requestSingleInstanceLock()
@@ -53,6 +63,21 @@ if (!gotLock) {
     })
 
     win.on('ready-to-show', () => win.show())
+
+    // External links (e.g. the PR panel's "open in browser") belong in the
+    // user's default browser, not in a second Electron window.
+    win.webContents.setWindowOpenHandler(({ url }) => {
+      openInSystemBrowser(url)
+      return { action: 'deny' }
+    })
+
+    // Same-window navigations to an external site would replace the app shell,
+    // so hand those to the system browser as well.
+    win.webContents.on('will-navigate', (event, url) => {
+      if (url === win.webContents.getURL()) return
+      event.preventDefault()
+      openInSystemBrowser(url)
+    })
 
     if (process.env['ELECTRON_RENDERER_URL']) {
       win.loadURL(process.env['ELECTRON_RENDERER_URL'])

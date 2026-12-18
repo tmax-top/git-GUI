@@ -7,6 +7,7 @@ import { StatusBar } from './StatusBar'
 import { OpBanner } from './OpBanner'
 import { PromptModal } from './PromptModal'
 import { RebaseDialog } from './RebaseDialog'
+import { CreateBranchDialog, MergeBranchDialog } from './BranchMergeDialogs'
 import { SearchDialog } from './SearchDialog'
 import { SettingsDialog } from './SettingsDialog'
 import { CommitGraph } from '../graph/CommitGraph'
@@ -14,6 +15,7 @@ import { CommitPanel } from '../panel/CommitPanel'
 import { DiffPanel } from '../panel/DiffPanel'
 import { TerminalPanel } from '../terminal/TerminalPanel'
 import { PrPanel } from '../pr/PrPanel'
+import { ConflictModal } from '../panel/ConflictModal'
 import { CreatePrDialog } from '../pr/CreatePrDialog'
 import { Modal, btnDanger, btnGhost, btnPrimary } from '../components/Modal'
 import { ContextMenu } from '../components/ContextMenu'
@@ -110,6 +112,8 @@ function GlobalMenu(): React.JSX.Element | null {
 export function AppShell(): React.JSX.Element {
   const settingsOpen = useApp((s) => s.settingsOpen)
   const createPrOpen = useApp((s) => s.createPrOpen)
+  const createBranchOpen = useApp((s) => s.createBranchOpen)
+  const mergeDialogOpen = useApp((s) => s.mergeDialogOpen)
   const left = useResizableSetting('leftPanelWidth', 224, 160, 600)
   const right = useResizableSetting('rightPanelWidth', 320, 220, 700)
   const split = useResizableSetting('graphSplitPct', 55, 15, 85)
@@ -151,11 +155,14 @@ export function AppShell(): React.JSX.Element {
       <TerminalPanel />
       <PrPanel />
       {createPrOpen && <CreatePrDialog />}
+      <ConflictModal />
       <StatusBar />
       <ConfirmModal />
       <PushConflictModal />
       <PromptModal />
       <RebaseDialog />
+      {createBranchOpen && <CreateBranchDialog />}
+      {mergeDialogOpen && <MergeBranchDialog />}
       <SearchDialog />
       {settingsOpen && <SettingsDialog />}
       <GlobalMenu />

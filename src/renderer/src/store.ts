@@ -112,9 +112,22 @@ interface AppState {
   pushConflict: boolean
   settings: AppSettingsDto
   opState: OpStateDto | null
+  /**
+   * Set when an operation (pull/merge/rebase/…) stopped on conflicts, so the UI
+   * can list the files and offer a fix instead of a bare git error.
+   */
+  conflictPrompt: { kind: NonNullable<OpStateDto['kind']>; files: string[] } | null
+  dismissConflictPrompt(): void
+  /** Take one side for a single conflicted file (from the conflict list). */
+  acceptConflictFile(path: string, side: 'ours' | 'theirs'): Promise<void>
   menu: MenuState | null
   prompt: PromptState | null
   rebaseDialog: RebaseDialogState | null
+  /** Create branch dialog visibility and optional pre-filled start point (e.g. commit OID). */
+  createBranchOpen: boolean
+  createBranchStartPoint: string | null
+  /** Merge branch dialog visibility. */
+  mergeDialogOpen: boolean
   /** Global search dialog visibility (commit / file path / content scopes). */
   searchOpen: boolean
   /** Settings dialog visibility (auto-fetch / prune / activity log). */
@@ -188,7 +201,11 @@ interface AppState {
   push(forceWithLease?: boolean): Promise<void>
   cancelSync(): Promise<void>
 
-  merge(branch: string, opts?: { noFF?: boolean; ffOnly?: boolean; message?: string }): Promise<void>
+  merge(branch: string, opts?: { noFF?: boolean; ffOnly?: boolean; message?: string }): Promise<boolean>
+  openCreateBranch(startPoint?: string): void
+  closeCreateBranch(): void
+  openMergeDialog(): void
+  closeMergeDialog(): void
   rebase(upstream: string, opts?: { autostash?: boolean }): Promise<void>
   rebaseInteractive(upstream: string, ops: RebaseOpDto[]): Promise<void>
   openRebaseDialog(state: RebaseDialogState): void
@@ -252,7 +269,10 @@ interface AppState {
   stashDrop(ref?: string): Promise<void>
   tagCreate(name: string, message?: string, oid?: string): Promise<void>
   tagDelete(names: string[]): Promise<void>
+  branchCreate(name: string, opts?: { startPoint?: string; checkout?: boolean }): Promise<void>
   branchDelete(name: string, force?: boolean): Promise<void>
+  /** Delete a branch on the remote (`git push <remote> --delete`); local refs untouched. */
+  branchDeleteRemote(fullName: string): Promise<void>
   branchRename(from: string, to: string): Promise<void>
 
   setConfirm(state: ConfirmState | null): void
@@ -301,6 +321,31 @@ function undoRiskBody(res: UndoApplyResultDto): string {
 }
 
 let eventSubscribed = false
+
+/**
+ * Whether the repo's detected provider has a connected account.
+ *
+ * Without this guard every repo open fired `pr:list`, main rejected it with
+ * "未连接 GitHub 账号…" and Electron logged a handler error each time — noise
+ * the user can do nothing about until they configure a PAT.
+ */
+function providerReady(s: AppState): boolean {
+  const ref = s.activeRepoRef
+  if (!ref) return false
+  return (s.settings.providerAccounts ?? []).some((a) => a.provider === ref.provider)
+}
+
+/** Turn the common git sync failures into something the user can act on. */
+function friendlySyncError(msg: string): string {
+  if (/Your local changes to the following files would be overwritten/i.test(msg)) {
+    return t('sync.errLocalChanges')
+  }
+  if (/not possible to fast-forward|non-fast-forward|\[rejected\]/i.test(msg)) {
+    return t('sync.errNonFastForward')
+  }
+  if (/There is no tracking information/i.test(msg)) return t('sync.errNoUpstream')
+  return msg
+}
 
 export const useApp = create<AppState>((set, get) => {
   /** Snapshot the repo for the undo stack. Best-effort: null on failure. */
@@ -411,21 +456,30 @@ export const useApp = create<AppState>((set, get) => {
   async function runHistoryOp(
     fn: () => Promise<ConflictsDto | void>,
     undo?: UndoOp
-  ): Promise<void> {
+  ): Promise<boolean> {
     const repoPath = get().repoPath
-    if (!repoPath) return
+    if (!repoPath) return false
     const worktree = undo?.worktree ?? false
     const before = undo ? await captureUndo(worktree) : null
     let conflicted = false
+    let ok = true
     try {
       const res = await fn()
       conflicted = !!(res && 'conflicts' in res && res.conflicts.length > 0)
     } catch (e) {
+      ok = false
       set({ error: errText(e) })
     }
-    // A conflicted op is mid-flight (opAbort recovers) — don't stack it.
-    if (undo && !conflicted) await recordUndo(undo, before, worktree)
+    // A conflicted or failed op must not be pushed onto the undo stack.
+    if (ok && undo && !conflicted) await recordUndo(undo, before, worktree)
     await get().refreshAll()
+    // Surface the conflict list so the user gets an actionable prompt rather
+    // than just "the operation failed".
+    const op = get().opState
+    if (op?.kind && op.conflicts.length > 0) {
+      set({ conflictPrompt: { kind: op.kind, files: op.conflicts } })
+    }
+    return ok
   }
 
   return {
@@ -451,9 +505,13 @@ export const useApp = create<AppState>((set, get) => {
     confirm: null,
     pushConflict: false,
     opState: null,
+    conflictPrompt: null,
     menu: null,
     prompt: null,
     rebaseDialog: null,
+    createBranchOpen: false,
+    createBranchStartPoint: null,
+    mergeDialogOpen: false,
     searchOpen: false,
     settingsOpen: false,
     terminalOpen: false,
@@ -589,6 +647,9 @@ export const useApp = create<AppState>((set, get) => {
           menu: null,
           prompt: null,
           rebaseDialog: null,
+          createBranchOpen: false,
+          createBranchStartPoint: null,
+          mergeDialogOpen: false,
           searchOpen: false,
           settingsOpen: false,
           undoInfo: { canUndo: false, canRedo: false }
@@ -650,6 +711,9 @@ export const useApp = create<AppState>((set, get) => {
           menu: null,
           prompt: null,
           rebaseDialog: null,
+          createBranchOpen: false,
+          createBranchStartPoint: null,
+          mergeDialogOpen: false,
           searchOpen: false,
           settingsOpen: false,
           activeRepoRef: null,
@@ -873,6 +937,26 @@ export const useApp = create<AppState>((set, get) => {
       })
     },
 
+    dismissConflictPrompt(): void {
+      set({ conflictPrompt: null })
+    },
+
+    async acceptConflictFile(path, side): Promise<void> {
+      const repoPath = get().repoPath
+      if (!repoPath) return
+      try {
+        await window.api.gitConflictAccept({ repoPath, path, side })
+        await get().refreshAll()
+        const op = get().opState
+        set({
+          conflictPrompt:
+            op?.kind && op.conflicts.length > 0 ? { kind: op.kind, files: op.conflicts } : null
+        })
+      } catch (e) {
+        set({ error: errText(e) })
+      }
+    },
+
     async unstageHunk(file: DiffFile, hunkIndex: number): Promise<void> {
       // convenience alias — reverse applies to staged diffs
       return get().stageHunk(file, hunkIndex)
@@ -927,6 +1011,14 @@ export const useApp = create<AppState>((set, get) => {
       const repoPath = get().repoPath
       const status = get().status
       if (!repoPath) return
+      const pending = get().opState
+      if (pending?.kind && pending.conflicts.length > 0) {
+        set({
+          error: tf('conflict.blockedSync', { n: pending.conflicts.length }),
+          conflictPrompt: { kind: pending.kind, files: pending.conflicts }
+        })
+        return
+      }
       if (status && !status.upstream && !status.detached) {
         set({
           error: tf('toolbar.noUpstreamError', { branch: status.head ?? '' }),
@@ -943,7 +1035,17 @@ export const useApp = create<AppState>((set, get) => {
         await get().refreshAll()
       } catch (e) {
         const msg = errText(e)
-        if (msg !== 'operation cancelled') set({ error: msg })
+        if (msg !== 'operation cancelled') {
+          // git leaves a merge/rebase half-applied on conflict — resync first
+          // so opState knows about it, then explain what to do.
+          await get().refreshAll()
+          const op = get().opState
+          if (op?.kind && op.conflicts.length > 0) {
+            set({ conflictPrompt: { kind: op.kind, files: op.conflicts }, error: null })
+          } else {
+            set({ error: friendlySyncError(msg) })
+          }
+        }
       } finally {
         set({ sync: null })
       }
@@ -953,6 +1055,14 @@ export const useApp = create<AppState>((set, get) => {
       const repoPath = get().repoPath
       const status = get().status
       if (!repoPath || !status) return
+      const pending = get().opState
+      if (pending?.kind && pending.conflicts.length > 0) {
+        set({
+          error: tf('conflict.blockedSync', { n: pending.conflicts.length }),
+          conflictPrompt: { kind: pending.kind, files: pending.conflicts }
+        })
+        return
+      }
       const id = opId()
       const branch = status.head
       set({ sync: { opId: id, kind: 'push' }, error: null, pushConflict: false })
@@ -971,7 +1081,7 @@ export const useApp = create<AppState>((set, get) => {
         } else if (isRejectedError(e) && !forceWithLease) {
           set({ pushConflict: true })
         } else {
-          set({ error: msg })
+          set({ error: friendlySyncError(msg) })
         }
       } finally {
         set({ sync: null })
@@ -983,13 +1093,29 @@ export const useApp = create<AppState>((set, get) => {
       if (sync) await window.api.gitCancel(sync.opId)
     },
 
-    async merge(branch, opts): Promise<void> {
+    async merge(branch, opts): Promise<boolean> {
       const repoPath = get().repoPath
-      if (!repoPath) return
-      await runHistoryOp(
+      if (!repoPath) return false
+      return runHistoryOp(
         () => window.api.gitMerge({ repoPath, branch, ...opts }),
         { desc: 'undo.desc.merge', params: { branch }, worktree: true }
       )
+    },
+
+    openCreateBranch(startPoint?: string): void {
+      set({ createBranchOpen: true, createBranchStartPoint: startPoint ?? null })
+    },
+
+    closeCreateBranch(): void {
+      set({ createBranchOpen: false, createBranchStartPoint: null })
+    },
+
+    openMergeDialog(): void {
+      set({ mergeDialogOpen: true })
+    },
+
+    closeMergeDialog(): void {
+      set({ mergeDialogOpen: false })
     },
 
     async rebase(upstream, opts): Promise<void> {
@@ -1069,7 +1195,7 @@ export const useApp = create<AppState>((set, get) => {
 
     async loadPrs(): Promise<void> {
       const repoPath = get().repoPath
-      if (!repoPath) return
+      if (!repoPath || !providerReady(get())) return
       set({ prLoading: true })
       try {
         const prs = await window.api.prList({ repoPath, state: get().prFilter })
@@ -1086,7 +1212,7 @@ export const useApp = create<AppState>((set, get) => {
      */
     async loadSidebarPrs(): Promise<void> {
       const repoPath = get().repoPath
-      if (!repoPath) return
+      if (!repoPath || !providerReady(get())) return
       try {
         const sidebarPrs = await window.api.prList({ repoPath, state: 'open' })
         set({ sidebarPrs })
@@ -1526,13 +1652,73 @@ export const useApp = create<AppState>((set, get) => {
       )
     },
 
+    async branchCreate(name, opts): Promise<void> {
+      const repoPath = get().repoPath
+      if (!repoPath) return
+      const worktree = Boolean(opts?.checkout)
+      const before = await captureUndo(worktree)
+      try {
+        await window.api.gitBranchCreate({
+          repoPath,
+          name,
+          startPoint: opts?.startPoint,
+          checkout: opts?.checkout
+        })
+        await recordUndo(
+          { desc: 'undo.desc.branchCreate', params: { name }, worktree },
+          before,
+          worktree
+        )
+        await get().refreshAll()
+      } catch (e) {
+        set({ error: errText(e) })
+        await get().refreshAll()
+        throw e
+      }
+    },
+
     async branchDelete(name, force): Promise<void> {
       const repoPath = get().repoPath
       if (!repoPath) return
-      await runHistoryOp(
-        () => window.api.gitBranchDelete({ repoPath, name, force }),
-        { desc: 'undo.desc.branchDelete', params: { name } }
-      )
+      const before = await captureUndo(false)
+      try {
+        await window.api.gitBranchDelete({ repoPath, name, force })
+      } catch (e) {
+        const msg = errText(e)
+        // `git branch -d` refuses to drop unmerged work. Offer the forced
+        // delete instead of dumping the raw git warning on the user.
+        // (git runs with LC_ALL=C, so the message is always English.)
+        if (!force && /not fully merged|not yet merged to/i.test(msg)) {
+          get().setConfirm({
+            title: t('menu.deleteLocal'),
+            body: tf('menu.deleteNotMerged', { name }),
+            confirmLabel: t('menu.deleteLocalForce'),
+            danger: true,
+            onConfirm: () => get().branchDelete(name, true)
+          })
+          return
+        }
+        set({ error: msg })
+        return
+      }
+      await recordUndo({ desc: 'undo.desc.branchDelete', params: { name } }, before, false)
+      await get().refreshAll()
+    },
+
+    async branchDeleteRemote(fullName): Promise<void> {
+      const repoPath = get().repoPath
+      const slash = fullName.indexOf('/')
+      if (!repoPath || slash < 0) return
+      try {
+        await window.api.gitBranchDeleteRemote({
+          repoPath,
+          remote: fullName.slice(0, slash),
+          branch: fullName.slice(slash + 1)
+        })
+        await get().refreshAll()
+      } catch (e) {
+        set({ error: errText(e) })
+      }
     },
 
     async branchRename(from, to): Promise<void> {

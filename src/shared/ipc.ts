@@ -591,6 +591,13 @@ export const tagDeleteRequestSchema = z.object({
   names: z.array(z.string().min(1).max(255)).min(1).max(100)
 })
 
+export const branchCreateRequestSchema = z.object({
+  repoPath: repoPathSchema,
+  name: z.string().min(1).max(4096),
+  startPoint: refSchema.optional(),
+  checkout: z.boolean().optional()
+})
+
 export const branchDeleteRequestSchema = z.object({
   repoPath: repoPathSchema,
   name: z.string().min(1).max(4096),
@@ -601,6 +608,13 @@ export const branchRenameRequestSchema = z.object({
   repoPath: repoPathSchema,
   from: z.string().min(1).max(4096),
   to: z.string().min(1).max(4096)
+})
+
+/** Deleting a branch on the remote — never touches local refs. */
+export const branchDeleteRemoteRequestSchema = z.object({
+  repoPath: repoPathSchema,
+  remote: z.string().min(1).max(255),
+  branch: z.string().min(1).max(1024)
 })
 
 export const worktreeAddRequestSchema = z.object({

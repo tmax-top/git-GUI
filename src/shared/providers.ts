@@ -89,7 +89,8 @@ export function parseRepoRef(rawUrl: string): RepoRef | null {
   // 1. GitHub
   // https://github.com/owner/repo(.git)
   // ssh://git@github.com/owner/repo(.git)
-  const ghHttp = /^(?:https?|ssh):\/\/(?:[^@]+@)?github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(trimmed)
+  const ghHttp =
+    /^(?:https?|ssh):\/\/(?:[^@]+@)?github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(trimmed)
   if (ghHttp) {
     const owner = ghHttp[1]
     const repo = ghHttp[2].replace(/\.git$/i, '')
@@ -158,7 +159,9 @@ export function parseRepoRef(rawUrl: string): RepoRef | null {
   // git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
   // ssh://git@ssh.dev.azure.com:v3/{org}/{project}/{repo}
   const adoSsh =
-    /^(?:ssh:\/\/)?git@ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(trimmed)
+    /^(?:ssh:\/\/)?git@ssh\.dev\.azure\.com:v3\/([^/]+)\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/i.exec(
+      trimmed
+    )
   if (adoSsh) {
     const org = adoSsh[1]
     const project = adoSsh[2]
@@ -174,4 +177,48 @@ export function parseRepoRef(rawUrl: string): RepoRef | null {
   }
 
   return null
+}
+
+/**
+ * True when the URL uses the SSH transport: either the `ssh://` protocol form
+ * or the SCP-like `user@host:path` form.
+ */
+export function isSshUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl?.trim() ?? ''
+  if (!trimmed) return false
+  if (/^ssh:\/\//i.test(trimmed)) return true
+  return /^[^\s@/]+@[^\s:/]+:/.test(trimmed)
+}
+
+/** Legacy `{org}.visualstudio.com` host of an Azure DevOps URL, if present. */
+function legacyVisualStudioOrg(rawUrl: string): string | null {
+  const m = /^(?:https?|ssh):\/\/(?:[^@]+@)?([^.]+)\.visualstudio\.com\//i.exec(rawUrl.trim())
+  return m ? m[1] : null
+}
+
+/**
+ * Build the SSH clone URL for a recognized provider URL.
+ * Azure DevOps uses `ssh.dev.azure.com:v3/{org}/{project}/{repo}`;
+ * legacy `{org}.visualstudio.com` remotes use `vs-ssh.visualstudio.com`.
+ * Returns null when the URL is not a recognized GitHub / Azure DevOps remote.
+ */
+export function toSshUrl(rawUrl: string): string | null {
+  const ref = parseRepoRef(rawUrl)
+  if (!ref) return null
+  if (ref.provider === 'github') return `git@github.com:${ref.owner}/${ref.repo}.git`
+  if (legacyVisualStudioOrg(rawUrl)) {
+    return `git@vs-ssh.visualstudio.com:v3/${ref.org}/${ref.project}/${ref.repo}`
+  }
+  return `git@ssh.dev.azure.com:v3/${ref.org}/${ref.project}/${ref.repo}`
+}
+
+/**
+ * Build the HTTPS clone URL for a recognized provider URL.
+ * Returns null when the URL is not a recognized GitHub / Azure DevOps remote.
+ */
+export function toHttpsUrl(rawUrl: string): string | null {
+  const ref = parseRepoRef(rawUrl)
+  if (!ref) return null
+  if (ref.provider === 'github') return `https://github.com/${ref.owner}/${ref.repo}.git`
+  return `https://dev.azure.com/${ref.org}/${ref.project}/_git/${ref.repo}`
 }

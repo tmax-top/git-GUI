@@ -1,4 +1,4 @@
-import { execGit, execGitOrThrow, cleanGitStderr } from './exec'
+import { execGit, execGitOrThrow, cleanGitStderr, withSshHint } from './exec'
 import { parseProgressChunk, type ProgressEvent } from './progress'
 import { repoQueue } from './queue'
 
@@ -110,12 +110,19 @@ export async function cloneRepo(
       : undefined
   })
   if (result.code !== 0) {
-    throw new Error(`git clone failed (${result.code}): ${result.stderr.trim() || result.stdout.trim()}`)
+    throw new Error(
+      withSshHint(
+        `git clone failed (${result.code}): ${result.stderr.trim() || result.stdout.trim()}`,
+        result.stderr
+      )
+    )
   }
 }
 
 export async function addPaths(repoPath: string, paths: string[]): Promise<void> {
-  await repoQueue.run(repoPath, () => execGitOrThrow({ cwd: repoPath, args: ['add', '--', ...paths] }))
+  await repoQueue.run(repoPath, () =>
+    execGitOrThrow({ cwd: repoPath, args: ['add', '--', ...paths] })
+  )
 }
 
 export async function unstagePaths(repoPath: string, paths: string[]): Promise<void> {
@@ -160,9 +167,27 @@ export async function commit(repoPath: string, opts: CommitOptions): Promise<str
   })
 }
 
-export async function createBranch(repoPath: string, name: string, startPoint?: string): Promise<void> {
+export interface CreateBranchOptions {
+  /** Switch HEAD to the newly created branch (`git checkout -b`). */
+  checkout?: boolean
+}
+
+function assertRefArg(ref: string): void {
+  if (!ref || ref.startsWith('-') || ref.includes('..')) {
+    throw new Error(`invalid ref: ${ref}`)
+  }
+}
+
+export async function createBranch(
+  repoPath: string,
+  name: string,
+  startPoint?: string,
+  opts: CreateBranchOptions = {}
+): Promise<void> {
+  assertRefArg(name)
+  if (startPoint) assertRefArg(startPoint)
   await repoQueue.run(repoPath, () => {
-    const args = ['branch', name]
+    const args = opts.checkout ? ['checkout', '-b', name] : ['branch', name]
     if (startPoint) args.push(startPoint)
     return execGitOrThrow({ cwd: repoPath, args })
   })
@@ -264,7 +289,10 @@ export interface StashInfo {
 const STASH_FORMAT = '%H%x00%gd%x00%s%x00%ct'
 
 export async function listStashes(repoPath: string): Promise<StashInfo[]> {
-  const result = await execGit({ cwd: repoPath, args: ['stash', 'list', `--format=${STASH_FORMAT}`] })
+  const result = await execGit({
+    cwd: repoPath,
+    args: ['stash', 'list', `--format=${STASH_FORMAT}`]
+  })
   if (result.code !== 0) return []
   const stashes: StashInfo[] = []
   for (const line of result.stdout.split('\n')) {
